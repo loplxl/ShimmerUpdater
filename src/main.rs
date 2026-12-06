@@ -66,39 +66,76 @@ fn download_shimmer(directory: &PathBuf) -> PathBuf {
     return zip_path;
 }
 
+
+fn standardise_zip_path(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 fn extract_shimmer(directory: &PathBuf, zipfile: fs::File) {
-    let mut archive = ZipArchive::new(zipfile).expect("Failed to archive zipfile");
-    { //use shimmer.exes own scope because you cant use 2 references to the same archive in 1 scope
-        let mut shimmer_exe = archive.by_name("Software/Shimmer.exe").expect("Failed to find Shimmer.exe in archive by name");
-        let mut output_file = fs::File::create(directory.join("Shimmer.exe")).expect("Failed to create output file for Shimmer.exe from archive");
-        copy(&mut shimmer_exe, &mut output_file).expect("Failed to extract Shimmer.exe");
-        drop(shimmer_exe);
-        drop(output_file);
-    }
+    let mut archive = ZipArchive::new(zipfile)
+        .expect("Failed to archive zipfile");
+
+    let exe_index = (0..archive.len())
+        .find(|&i| {
+            archive.by_index(i)
+                .map(|f| standardise_zip_path(f.name()) == "Software/Shimmer.exe")
+                .unwrap_or(false)
+        })
+        .expect("Failed to find Shimmer.exe in archive");
 
     {
-        for i in 0..archive.len() {
-            let mut file = archive.by_index(i).expect("Failed to find file by index in archive");
-            let name: &str = file.name();
-            if !name.starts_with("Software/_internal") { continue }
-            let rel_path = Path::new(name)
-                .strip_prefix("Software")
-                .unwrap();
-            let output_path = directory.join(rel_path);
-            if file.is_dir() {fs::create_dir_all(output_path).expect("Failed to create directory for _internal file."); continue; }
-            if let Some(parent) = output_path.parent() { fs::create_dir_all(parent).expect("Failed to create directory for _internal file."); }
+        let mut shimmer_exe = archive.by_index(exe_index)
+            .expect("Failed to open Shimmer.exe");
 
-            match fs::File::create(&output_path) {
-                Ok(mut output_file) =>
-                    if let Err(e) = copy(&mut file, &mut output_file) {
-                    eprintln!("Failed to extract file to {:?}: {:?}", output_path, e);
-                },
-                Err(e) => eprintln!("Ignoring error for creating file at {:?}: {:?}", output_path, e),
-            }
+        let mut output_file = fs::File::create(
+            directory.join("Shimmer.exe")
+        ).expect("Failed to create Shimmer.exe");
 
+        copy(&mut shimmer_exe, &mut output_file)
+            .expect("Failed to extract Shimmer.exe");
+    }
+
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)
+            .expect("Failed to read archive entry");
+
+        let normalized = standardise_zip_path(file.name());
+
+        let Some(relative) = normalized.strip_prefix("Software/") else {
+            continue;
+        };
+
+        let relative = relative.trim_end_matches('/');
+
+        if relative != "_internal" && !relative.starts_with("_internal/") {
+            continue;
         }
+
+        let output_path = directory.join(relative);
+
+        if file.is_dir() || normalized.ends_with('/') {
+            fs::create_dir_all(&output_path)
+                .expect("Failed to create _internal directory");
+            continue;
+        }
+
+        if let Some(parent) = output_path.parent() {
+            fs::create_dir_all(parent)
+                .expect("Failed to create _internal parent directory");
+        }
+
+        let mut output_file = fs::File::create(&output_path)
+            .unwrap_or_else(|e| panic!(
+                "Failed to create {:?}: {:?}", output_path, e
+            ));
+
+        copy(&mut file, &mut output_file)
+            .unwrap_or_else(|e| panic!(
+                "Failed to extract {:?}: {:?}", output_path, e
+            ));
     }
 }
+
 
 fn main() {
     println!("└──────┤ Shimmer Updater");
