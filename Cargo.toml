@@ -11,3 +11,11 @@ zip = "7.3.0"
 
 [build-dependencies]
 winres = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+debug = 0
+incremental = false
