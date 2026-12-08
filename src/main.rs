@@ -152,8 +152,9 @@ fn main() {
     
 
     // Kill shimmer/settimerresolution to ensure that you can delete folders next step
-    stage("Killing Shimmer.exe",true);
+    stage("Killing Shimmer processes",true);
     taskkill("Shimmer.exe");
+    taskkill("shimmer_rich_presence.exe");
     stage("Killing SetTimerResolution.exe",true);
     let str_exe_code: i32 = taskkill("SetTimerResolution.exe").unwrap();
     let internal_dir: PathBuf = software_dir.join("_internal");
